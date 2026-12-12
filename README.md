@@ -15,6 +15,12 @@ bun run dev                 # http://localhost:3001/api/v1
 bun test && bun run typecheck
 ```
 
+## Halaman laporan admin
+
+Buka `/` pada server, misalnya `https://nyaahlembur.nxt.my.id`. Masuk menggunakan Google; laporan hanya tersedia untuk akun yang telah diberi role admin dengan `provision-admin --auth-user-id <uuid>`. Filter laporan menggunakan tanggal kunjungan. Nilai pesanan berhasil adalah jumlah total pesanan berstatus `berhasil` atau `selesai`, bukan laporan penerimaan kas.
+
+Konfigurasikan `https://nyaahlembur.nxt.my.id` sebagai Authorized JavaScript origin pada OAuth Web client ID yang digunakan halaman (tambahkan origin localhost untuk development). Auth Service pada `AUTH_BASE_URL` juga harus menerima client ID `719232078562-6dj99gu23rhhogvln3hfqibq23emevb0.apps.googleusercontent.com` dalam konfigurasi `GOOGLE_WEB_CLIENT_ID`. Halaman menyimpan access token hanya di memori; setelah kedaluwarsa atau halaman dimuat ulang, admin perlu masuk lagi.
+
 ## Subcommand operasional
 
 | Perintah | Fungsi |

@@ -13,6 +13,7 @@ import { docsRoutes } from "./modules/docs/docs.routes.ts";
 import { healthRoutes } from "./modules/health/health.routes.ts";
 import { paymentRoutes } from "./modules/payments/payments.routes.ts";
 import { profileRoutes } from "./modules/profiles/profiles.routes.ts";
+import { reportWebRoutes, reportDataRoutes } from "./modules/report-web/report.routes.ts";
 import { ticketRoutes } from "./modules/tickets/tickets.routes.ts";
 
 export interface AppOptions {
@@ -26,8 +27,10 @@ export function createApp(ctx: Ctx, opts: AppOptions = {}) {
   app.disable("x-powered-by");
   app.set("trust proxy", config.TRUST_PROXY);
   app.use(requestId);
-  app.use(helmet());
+  app.use(helmet({ contentSecurityPolicy: { directives: { scriptSrc: ["'self'", "https://accounts.google.com"], styleSrc: ["'self'", "https://accounts.google.com"], frameSrc: ["https://accounts.google.com"], connectSrc: ["'self'", "https://accounts.google.com"] } }, crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" } }));
   app.use(express.json({ limit: "32kb" }));
+
+  app.use(reportWebRoutes(ctx));
 
   const limits = opts.rateLimits === false ? null : (opts.rateLimits ?? { public: 120, user: 120 });
   const api = express.Router();
@@ -46,7 +49,7 @@ export function createApp(ctx: Ctx, opts: AppOptions = {}) {
   api.use("/home", homeRoutes(ctx));
   api.use("/contact", contactRoutes(ctx));
   api.use("/bookings", bookingRoutes(ctx), paymentRoutes(ctx), ticketRoutes(ctx));
-  api.use("/admin", identity, requireRole("admin"), userLimit, adminRoutes(ctx));
+  api.use("/admin", identity, requireRole("admin"), userLimit, reportDataRoutes(ctx), adminRoutes(ctx));
 
   if (config.DOCS_ENABLED) app.use(docsRoutes());
   app.use("/api/v1", api);
