@@ -1,0 +1,308 @@
+# Nyaah Lembur Business API: REST Client
+# Dipakai dengan ekstensi "REST Client" (VS Code) atau HTTP Client (JetBrains).
+# Dokumentasi interaktif: {{host}}/docs   Spesifikasi: {{host}}/openapi.json
+#
+# Cara pakai:
+#  1. Login Google lewat Auth Service, salin access_token ke @token (wisatawan) dan @adminToken (admin).
+#     Admin dibuat dengan: bun src/main.ts provision-admin --auth-user-id <id-user-auth>
+#  2. Jalankan request dari atas ke bawah; ID hasil request dipakai request berikutnya lewat {{nama.response.body...}}.
+
+@host = http://localhost:3001
+@baseUrl = {{host}}/api/v1
+@token = ISI_ACCESS_TOKEN_WISATAWAN
+@adminToken = ISI_ACCESS_TOKEN_ADMIN
+@visitDate = 2026-12-05
+@publicMediaId = ISI_MEDIA_ID_YANG_DIPAKAI_PAKET_AKTIF
+@idemKey = booking-{{$guid}}
+
+###############################  PUBLIK  ###############################
+
+### Health live
+# @name healthLive
+GET {{baseUrl}}/health/live
+
+### Health ready
+# @name healthReady
+GET {{baseUrl}}/health/ready
+
+### Kategori
+# @name categories
+GET {{baseUrl}}/categories
+
+### Daftar paket (filter: q, kategori_id, harga_min, harga_max, durasi, page, limit)
+# @name packages
+GET {{baseUrl}}/packages?q=agro&durasi=semua&page=1&limit=20
+
+###
+@packageId = {{packages.response.body.data[0].id}}
+
+### Detail paket
+# @name packageDetail
+GET {{baseUrl}}/packages/{{packageId}}
+
+### Ketersediaan pada tanggal tertentu
+# @name availability
+GET {{baseUrl}}/packages/{{packageId}}/availability?date={{visitDate}}
+
+### Media katalog (butuh ID media yang dipakai paket aktif)
+# @name media
+GET {{baseUrl}}/media/{{publicMediaId}}
+
+###############################  WISATAWAN  ###############################
+
+### Profil saya
+# @name me
+GET {{baseUrl}}/users/me
+Authorization: Bearer {{token}}
+
+### Lengkapi profil (wajib sebelum memesan)
+# @name updateMe
+PUT {{baseUrl}}/users/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "nama_lengkap": "Ajeng Sumawi",
+  "no_whatsapp": "081234567890"
+}
+
+### Beranda
+# @name home
+GET {{baseUrl}}/home
+Authorization: Bearer {{token}}
+
+### Kontak admin
+# @name adminContact
+GET {{baseUrl}}/contact/admin
+Authorization: Bearer {{token}}
+
+### Buat pesanan (Idempotency-Key stabil per niat; kirim ulang request ini untuk uji replay)
+# @name createBooking
+POST {{baseUrl}}/bookings
+Authorization: Bearer {{token}}
+Idempotency-Key: {{idemKey}}
+Content-Type: application/json
+
+{
+  "package_id": "{{packageId}}",
+  "tanggal_kunjungan": "{{visitDate}}",
+  "peserta": [
+    { "tipe_peserta": "dewasa", "jumlah": 2 },
+    { "tipe_peserta": "anak", "jumlah": 1 }
+  ],
+  "nama_pemesan": "Ajeng Sumawi",
+  "no_whatsapp": "081234567890",
+  "catatan": "Membawa satu bayi di bawah tiga tahun."
+}
+
+###
+@bookingId = {{createBooking.response.body.data.id}}
+
+### Daftar pesanan (tab: menunggu_pembayaran | diproses | selesai | semua)
+# @name listBookings
+GET {{baseUrl}}/bookings?tab=semua&page=1&limit=20
+Authorization: Bearer {{token}}
+
+### Detail pesanan
+# @name getBooking
+GET {{baseUrl}}/bookings/{{bookingId}}
+Authorization: Bearer {{token}}
+
+### Instruksi transfer bank
+# @name payment
+GET {{baseUrl}}/bookings/{{bookingId}}/payment
+Authorization: Bearer {{token}}
+
+### Unggah bukti transfer (JPEG/PNG/PDF, maks 5 MiB, field "bukti")
+# @name uploadProof
+POST {{baseUrl}}/bookings/{{bookingId}}/payment-proof
+Authorization: Bearer {{token}}
+Idempotency-Key: proof-{{bookingId}}-1
+Content-Type: multipart/form-data; boundary=----nlboundary
+
+------nlboundary
+Content-Disposition: form-data; name="bukti"; filename="bukti.png"
+Content-Type: image/png
+
+< ./samples/bukti.png
+------nlboundary--
+
+###
+@paymentId = {{uploadProof.response.body.data.payment_id}}
+
+### Unduh bukti milik sendiri
+# @name ownProof
+GET {{baseUrl}}/bookings/{{bookingId}}/payments/{{paymentId}}/proof
+Authorization: Bearer {{token}}
+
+### Tiket digital (409 TICKET_NOT_AVAILABLE sebelum disetujui admin)
+# @name ticket
+GET {{baseUrl}}/bookings/{{bookingId}}/ticket
+Authorization: Bearer {{token}}
+
+###############################  ADMIN  ###############################
+
+### Daftar pesanan (status, date, q, page, limit)
+# @name adminBookings
+GET {{baseUrl}}/admin/bookings?status=diproses&page=1&limit=20
+Authorization: Bearer {{adminToken}}
+
+### Detail pesanan + riwayat event/payment
+# @name adminBooking
+GET {{baseUrl}}/admin/bookings/{{bookingId}}
+Authorization: Bearer {{adminToken}}
+
+### Antrean pembayaran (default menunggu_verifikasi, tertua dahulu)
+# @name adminPayments
+GET {{baseUrl}}/admin/payments?status=menunggu_verifikasi
+Authorization: Bearer {{adminToken}}
+
+### Detail pembayaran
+# @name adminPayment
+GET {{baseUrl}}/admin/payments/{{paymentId}}
+Authorization: Bearer {{adminToken}}
+
+### Bukti pembayaran (admin)
+# @name adminProof
+GET {{baseUrl}}/admin/payments/{{paymentId}}/proof
+Authorization: Bearer {{adminToken}}
+
+### Setujui pembayaran, tiket terbit
+# @name approve
+POST {{baseUrl}}/admin/payments/{{paymentId}}/approve
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{}
+
+### Tolak pembayaran (alasan 5–500 karakter)
+# @name reject
+POST {{baseUrl}}/admin/payments/{{paymentId}}/reject
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "alasan": "Nominal pada bukti belum sesuai total tagihan."
+}
+
+### Pindai tiket (kode_qr dari GET /bookings/:id/ticket; hanya berlaku pada tanggal kunjungan)
+# @name scan
+POST {{baseUrl}}/admin/tickets/scan
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "kode_qr": "{{ticket.response.body.data.kode_qr}}"
+}
+
+### Daftar paket (termasuk nonaktif)
+# @name adminPackages
+GET {{baseUrl}}/admin/packages?is_aktif=true&page=1&limit=20
+Authorization: Bearer {{adminToken}}
+
+### Detail paket untuk editor (berisi version)
+# @name adminPackage
+GET {{baseUrl}}/admin/packages/{{packageId}}
+Authorization: Bearer {{adminToken}}
+
+### Unggah media katalog (JPEG/PNG/WebP, maks 5 MiB, field "file")
+# @name adminMedia
+POST {{baseUrl}}/admin/media
+Authorization: Bearer {{adminToken}}
+Content-Type: multipart/form-data; boundary=----nlboundary
+
+------nlboundary
+Content-Disposition: form-data; name="file"; filename="foto.png"
+Content-Type: image/png
+
+< ./samples/foto.png
+------nlboundary--
+
+###
+@mediaId = {{adminMedia.response.body.data.id}}
+@categoryId = {{adminPackage.response.body.data.category.id}}
+
+### Buat paket
+# @name createPackage
+POST {{baseUrl}}/admin/packages
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "category_id": "{{categoryId}}",
+  "nama": "Trekking Curug",
+  "ringkasan": "Jalan kaki ke curug bersama pemandu.",
+  "deskripsi": "Konten final dari pengelola.",
+  "pricing_model": "umum",
+  "durasi_jam": 6,
+  "durasi_label": "6 jam",
+  "menginap": false,
+  "jam_mulai": "07:30",
+  "kuota_harian": 10,
+  "is_aktif": true,
+  "is_recommended": false,
+  "display_order": 2,
+  "prices": [{ "tipe_peserta": "umum", "harga": 75000 }],
+  "facilities": [{ "nama": "Pemandu", "urutan": 1 }],
+  "itineraries": [{ "hari_ke": 1, "jam_mulai": "07:30", "jam_selesai": "08:00", "kegiatan": "Pengarahan", "urutan": 1 }],
+  "image_ids": ["{{mediaId}}"],
+  "meeting_point": null
+}
+
+###
+@newPackageId = {{createPackage.response.body.data.id}}
+@newVersion = {{createPackage.response.body.data.version}}
+
+### Ubah paket (wajib version terakhir; versi usang => 409 VERSION_CONFLICT)
+# @name updatePackage
+PUT {{baseUrl}}/admin/packages/{{newPackageId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "category_id": "{{categoryId}}",
+  "nama": "Trekking Curug (revisi)",
+  "ringkasan": "Jalan kaki ke curug bersama pemandu.",
+  "deskripsi": "Konten final dari pengelola.",
+  "pricing_model": "umum",
+  "durasi_jam": 6,
+  "durasi_label": "6 jam",
+  "menginap": false,
+  "jam_mulai": "07:30",
+  "kuota_harian": 12,
+  "prices": [{ "tipe_peserta": "umum", "harga": 80000 }],
+  "facilities": [{ "nama": "Pemandu", "urutan": 1 }],
+  "itineraries": [],
+  "image_ids": ["{{mediaId}}"],
+  "version": {{newVersion}}
+}
+
+###
+@version2 = {{updatePackage.response.body.data.version}}
+
+### Aktif/nonaktifkan paket
+# @name packageStatus
+PATCH {{baseUrl}}/admin/packages/{{newPackageId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "is_aktif": false,
+  "version": {{version2}}
+}
+
+###
+@version3 = {{packageStatus.response.body.data.version}}
+
+### Titik kumpul
+# @name meetingPoint
+PUT {{baseUrl}}/admin/packages/{{newPackageId}}/meeting-point
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "nama": "Gerbang Desa Purwabakti",
+  "alamat": "Pamijahan, Kabupaten Bogor",
+  "keterangan": "Kumpul 15 menit sebelum mulai.",
+  "version": {{version3}}
+}

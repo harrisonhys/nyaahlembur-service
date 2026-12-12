@@ -1,0 +1,17 @@
+.git
+node_modules
+dist
+coverage
+.env
+.env.*
+!.env.example
+data
+uploads
+backups
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.log
+.DS_Store
+Spesifikasi-Teknis-Backend-Nyaah-Lembur.md

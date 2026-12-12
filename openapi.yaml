@@ -1,0 +1,454 @@
+openapi: 3.0.3
+info:
+  title: Nyaah Lembur Business API
+  version: 0.1.0
+  description: >
+    Business API Nyaah Lembur. Autentikasi (Google login, refresh, logout) dimiliki Auth Service terpisah;
+    API ini hanya menerima Bearer access token dari Auth Service.
+servers:
+  - url: /api/v1
+    description: Relatif terhadap host yang melayani dokumen ini
+security:
+  - bearer: []
+tags:
+  - { name: public }
+  - { name: user }
+  - { name: admin }
+paths:
+  /health/live:
+    get: { operationId: healthLive, tags: [public], security: [], summary: Proses hidup, responses: { "200": { description: OK } } }
+  /health/ready:
+    get:
+      operationId: healthReady
+      tags: [public]
+      security: []
+      summary: Migrasi selesai, DB dan storage siap
+      responses: { "200": { description: Siap }, "503": { description: Belum siap } }
+  /categories:
+    get:
+      operationId: listCategories
+      tags: [public]
+      security: []
+      responses:
+        "200": { description: Kategori berurutan, content: { application/json: { schema: { $ref: "#/components/schemas/CategoryList" } } } }
+  /packages:
+    get:
+      operationId: listPackages
+      tags: [public]
+      security: []
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: kategori_id, in: query, schema: { type: string, format: uuid } }
+        - { name: harga_min, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: harga_max, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: durasi, in: query, schema: { type: string, enum: [semua, hingga_4_jam, lebih_4_jam, menginap], default: semua } }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200": { description: Kartu paket aktif, content: { application/json: { schema: { $ref: "#/components/schemas/PackageCardList" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /packages/{id}:
+    get:
+      operationId: getPackage
+      tags: [public]
+      security: []
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200": { description: Detail paket, content: { application/json: { schema: { $ref: "#/components/schemas/Envelope" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /packages/{id}/availability:
+    get:
+      operationId: getAvailability
+      tags: [public]
+      security: []
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        "200": { description: Sisa kuota, content: { application/json: { schema: { $ref: "#/components/schemas/Envelope" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /media/{id}:
+    get:
+      operationId: getMedia
+      tags: [public]
+      security: []
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200": { description: Bytes gambar, content: { image/jpeg: {}, image/png: {}, image/webp: {} } }
+        "404": { $ref: "#/components/responses/Error" }
+  /users/me:
+    get:
+      operationId: getMe
+      tags: [user]
+      responses:
+        "200": { description: Profil gabungan, content: { application/json: { schema: { $ref: "#/components/schemas/Envelope" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateMe
+      tags: [user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [nama_lengkap, no_whatsapp]
+              properties:
+                nama_lengkap: { type: string, minLength: 2, maxLength: 100 }
+                no_whatsapp: { type: string, example: "081234567890" }
+      responses:
+        "200": { description: Profil diperbarui, content: { application/json: { schema: { $ref: "#/components/schemas/Envelope" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /home:
+    get:
+      operationId: getHome
+      tags: [user]
+      responses: { "200": { description: Sapaan, kategori, rekomendasi, pilihan }, "401": { $ref: "#/components/responses/Error" } }
+  /contact/admin:
+    get:
+      operationId: getAdminContact
+      tags: [user]
+      responses: { "200": { description: Nomor dan tautan WhatsApp admin }, "503": { $ref: "#/components/responses/Error" } }
+  /bookings:
+    get:
+      operationId: listBookings
+      tags: [user]
+      parameters:
+        - { name: tab, in: query, schema: { type: string, enum: [menunggu_pembayaran, diproses, selesai, semua], default: semua } }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses: { "200": { description: Ringkasan pesanan milik pemanggil }, "400": { $ref: "#/components/responses/Error" } }
+    post:
+      operationId: createBooking
+      tags: [user]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CreateBooking" } } }
+      responses:
+        "201": { description: Pesanan dibuat, content: { application/json: { schema: { $ref: "#/components/schemas/Envelope" } } } }
+        "200": { description: Replay idempotency (header Idempotency-Replayed) }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /bookings/{id}:
+    get:
+      operationId: getBooking
+      tags: [user]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses: { "200": { description: Snapshot lengkap }, "404": { $ref: "#/components/responses/Error" } }
+  /bookings/{id}/payment:
+    get:
+      operationId: getPaymentInstructions
+      tags: [user]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses: { "200": { description: Instruksi transfer bank }, "404": { $ref: "#/components/responses/Error" } }
+  /bookings/{id}/payment-proof:
+    post:
+      operationId: uploadPaymentProof
+      tags: [user]
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [bukti]
+              properties:
+                bukti: { type: string, format: binary, description: "JPEG, PNG, atau PDF; maks 5 MiB" }
+      responses:
+        "201": { description: Bukti diterima, pesanan diproses }
+        "200": { description: Replay idempotency }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+  /bookings/{id}/payments/{paymentId}/proof:
+    get:
+      operationId: downloadOwnProof
+      tags: [user]
+      parameters: [{ $ref: "#/components/parameters/Id" }, { name: paymentId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: Bytes bukti (attachment) }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } }
+  /bookings/{id}/ticket:
+    get:
+      operationId: getTicket
+      tags: [user]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses: { "200": { description: Tiket digital dengan kode_qr }, "409": { $ref: "#/components/responses/Error" } }
+  /admin/bookings:
+    get:
+      operationId: adminListBookings
+      tags: [admin]
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [menunggu_pembayaran, diproses, berhasil, selesai, kedaluwarsa] } }
+        - { name: date, in: query, schema: { type: string, format: date } }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses: { "200": { description: OK }, "403": { $ref: "#/components/responses/Error" } }
+  /admin/bookings/{id}:
+    get:
+      operationId: adminGetBooking
+      tags: [admin]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses: { "200": { description: Detail, payment, event }, "404": { $ref: "#/components/responses/Error" } }
+  /admin/payments:
+    get:
+      operationId: adminListPayments
+      tags: [admin]
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [menunggu_verifikasi, disetujui, ditolak], default: menunggu_verifikasi } }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses: { "200": { description: Antrean, tertua dahulu } }
+  /admin/payments/{id}:
+    get:
+      operationId: adminGetPayment
+      tags: [admin]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses: { "200": { description: Detail }, "404": { $ref: "#/components/responses/Error" } }
+  /admin/payments/{id}/proof:
+    get:
+      operationId: adminDownloadProof
+      tags: [admin]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses: { "200": { description: Bytes bukti }, "503": { $ref: "#/components/responses/Error" } }
+  /admin/payments/{id}/approve:
+    post:
+      operationId: adminApprovePayment
+      tags: [admin]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody: { content: { application/json: { schema: { type: object, additionalProperties: false } } } }
+      responses: { "200": { description: Disetujui, tiket terbit }, "409": { $ref: "#/components/responses/Error" } }
+  /admin/payments/{id}/reject:
+    post:
+      operationId: adminRejectPayment
+      tags: [admin]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [alasan]
+              properties: { alasan: { type: string, minLength: 5, maxLength: 500 } }
+      responses: { "200": { description: Ditolak, window baru dibuka }, "400": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } }
+  /admin/packages:
+    get:
+      operationId: adminListPackages
+      tags: [admin]
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: kategori_id, in: query, schema: { type: string, format: uuid } }
+        - { name: is_aktif, in: query, schema: { type: string, enum: ["true", "false"] } }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses: { "200": { description: OK } }
+    post:
+      operationId: adminCreatePackage
+      tags: [admin]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PackagePayload" } } } }
+      responses: { "201": { description: Dibuat }, "400": { $ref: "#/components/responses/Error" } }
+  /admin/packages/{id}:
+    get:
+      operationId: adminGetPackage
+      tags: [admin]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses: { "200": { description: Detail editor termasuk version }, "404": { $ref: "#/components/responses/Error" } }
+    put:
+      operationId: adminUpdatePackage
+      tags: [admin]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/PackagePayload" }
+                - { type: object, required: [version], properties: { version: { type: integer, minimum: 1 } } }
+      responses: { "200": { description: Diperbarui }, "409": { $ref: "#/components/responses/Error" } }
+  /admin/packages/{id}/status:
+    patch:
+      operationId: adminSetPackageStatus
+      tags: [admin]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [is_aktif, version]
+              properties: { is_aktif: { type: boolean }, version: { type: integer, minimum: 1 } }
+      responses: { "200": { description: OK }, "409": { $ref: "#/components/responses/Error" } }
+  /admin/packages/{id}/meeting-point:
+    put:
+      operationId: adminSetMeetingPoint
+      tags: [admin]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [nama, alamat, keterangan, version]
+              properties:
+                nama: { type: string, nullable: true }
+                alamat: { type: string, nullable: true }
+                keterangan: { type: string, nullable: true }
+                version: { type: integer, minimum: 1 }
+      responses: { "200": { description: OK }, "409": { $ref: "#/components/responses/Error" } }
+  /admin/media:
+    post:
+      operationId: adminUploadMedia
+      tags: [admin]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: "JPEG, PNG, atau WebP; maks 5 MiB" }
+      responses: { "201": { description: Media dibuat }, "415": { $ref: "#/components/responses/Error" } }
+  /admin/tickets/scan:
+    post:
+      operationId: adminScanTicket
+      tags: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kode_qr]
+              properties: { kode_qr: { type: string, maxLength: 256 } }
+      responses: { "200": { description: Check-in berhasil }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+    IdempotencyKey: { name: Idempotency-Key, in: header, schema: { type: string, minLength: 8, maxLength: 128, pattern: "^[A-Za-z0-9._:-]+$" } }
+  responses:
+    Error:
+      description: Error domain
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  schemas:
+    Envelope:
+      type: object
+      properties: { data: {}, request_id: { type: string, format: uuid } }
+    Error:
+      type: object
+      required: [error, request_id]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: VALIDATION_ERROR }
+            message: { type: string }
+            details:
+              type: array
+              items: { type: object, properties: { field: { type: string }, reason: { type: string } } }
+        request_id: { type: string, format: uuid }
+    Meta:
+      type: object
+      properties: { page: { type: integer }, limit: { type: integer }, total: { type: integer }, total_pages: { type: integer } }
+    CategoryList:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { type: object, properties: { id: { type: string }, nama: { type: string }, urutan: { type: integer } } }
+        request_id: { type: string }
+    PackageCard:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        nama: { type: string }
+        category: { type: object, properties: { id: { type: string }, nama: { type: string } } }
+        ringkasan: { type: string }
+        durasi_jam: { type: number, nullable: true }
+        durasi_label: { type: string }
+        menginap: { type: boolean }
+        harga_mulai: { type: integer }
+        currency: { type: string, enum: [IDR] }
+        cover_url: { type: string, nullable: true }
+        rating_rata: { type: number, nullable: true }
+    PackageCardList:
+      type: object
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/PackageCard" } }
+        meta: { $ref: "#/components/schemas/Meta" }
+        request_id: { type: string }
+    Participant:
+      type: object
+      required: [tipe_peserta, jumlah]
+      properties:
+        tipe_peserta: { type: string, enum: [dewasa, anak, umum] }
+        jumlah: { type: integer, minimum: 0, maximum: 1000 }
+    CreateBooking:
+      type: object
+      required: [package_id, tanggal_kunjungan, peserta, nama_pemesan, no_whatsapp]
+      properties:
+        package_id: { type: string, format: uuid }
+        tanggal_kunjungan: { type: string, format: date }
+        peserta: { type: array, minItems: 1, maxItems: 3, items: { $ref: "#/components/schemas/Participant" } }
+        nama_pemesan: { type: string, minLength: 2, maxLength: 100 }
+        no_whatsapp: { type: string }
+        catatan: { type: string, maxLength: 1000, nullable: true }
+    PackagePayload:
+      type: object
+      required: [category_id, nama, ringkasan, deskripsi, pricing_model, durasi_label, jam_mulai, kuota_harian, prices]
+      properties:
+        category_id: { type: string, format: uuid }
+        nama: { type: string }
+        ringkasan: { type: string }
+        deskripsi: { type: string }
+        pricing_model: { type: string, enum: [dewasa_anak, umum] }
+        durasi_jam: { type: number, nullable: true }
+        durasi_label: { type: string }
+        menginap: { type: boolean }
+        jam_mulai: { type: string, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" }
+        kuota_harian: { type: integer, minimum: 1 }
+        is_aktif: { type: boolean }
+        is_recommended: { type: boolean }
+        display_order: { type: integer }
+        prices:
+          type: array
+          items:
+            type: object
+            required: [tipe_peserta, harga]
+            properties:
+              tipe_peserta: { type: string, enum: [dewasa, anak, umum] }
+              harga: { type: integer, minimum: 0 }
+              keterangan: { type: string, nullable: true }
+        facilities: { type: array, items: { type: object, properties: { nama: { type: string }, urutan: { type: integer } } } }
+        itineraries:
+          type: array
+          items:
+            type: object
+            properties:
+              hari_ke: { type: integer }
+              jam_mulai: { type: string }
+              jam_selesai: { type: string }
+              kegiatan: { type: string }
+              urutan: { type: integer }
+        image_ids: { type: array, items: { type: string, format: uuid } }
+        meeting_point:
+          type: object
+          nullable: true
+          properties: { nama: { type: string, nullable: true }, alamat: { type: string, nullable: true }, keterangan: { type: string, nullable: true } }
